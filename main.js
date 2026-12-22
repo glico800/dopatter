@@ -270,12 +270,14 @@ function buzzOf(post) {
     r.who = window.PO;
     r.text = shuffle(window.PO_LINES, rand)[0];
   }
-  const chance = rng(post.seed ^ 0x1b873593); // ほかの抽選の結果を変えないよう、別の乱数を使う
-  if (chance() < CHIKUWA_RATE) {
-    const plain = replies.filter((r) => r.who !== window.PO);
-    plain[Math.floor(chance() * plain.length)].text = 'ちくわ大明神';
-  }
   replies.sort((a, b) => a.at - b.at);
+  const chance = rng(post.seed ^ 0x1b873593); // ほかの抽選の結果を変えないよう、別の乱数を使う
+  if (chance() < CHIKUWA_RATE) { // すぐ次の返信は「誰だ今の」
+    const spots = replies.slice(0, -1).map((_, i) => i).filter((i) => !replies.slice(i, i + 2).some((r) => r.who === window.PO));
+    const at = spots[Math.floor(chance() * spots.length)];
+    replies[at].text = 'ちくわ大明神';
+    replies[at + 1].text = '誰だ今の';
+  }
   replies.forEach((r, i) => {
     r.who ||= people[i % people.length];
     r.text = r.text.replaceAll('{w}', word);
