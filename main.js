@@ -9,7 +9,7 @@ const BUZZ = 10000;
 const OKU = 100000000;
 const RARE = 0.25; // 2ch 由来の返信・名前が、それぞれ1投稿に1つ混ざる確率
 const PO_RATE = 0.03; // 一人称が「ﾎﾟ」の人が、1投稿に1回だけ現れる確率
-const CHIKUWA_RATE = 0.05; // 「ちくわ大明神」が、1投稿に1回だけ混ざる確率
+const COMBO_RATE = [0.05, 0.06]; // セットのミームが1投稿に1組だけ混ざる確率 [ちくわ大明神, それ以外の合計]
 const REAL = { topic: 0.6, time: 0.3, past: 0.5, typo: 0.15 }; // 人が読んでいるように見せる返信が、それぞれ混ざる確率
 const MORE = 30; // 「返信をもっと読む」1回で足す件数
 const READ_MAX = 1000; // 1つの投稿で読める返信の上限
@@ -278,12 +278,23 @@ function buzzOf(post) {
   }
   replies.sort((a, b) => a.at - b.at);
   const chance = rng(post.seed ^ 0x1b873593); // ほかの抽選の結果を変えないよう、別の乱数を使う
-  if (chance() < CHIKUWA_RATE) { // すぐ次の返信は「誰だ今の」
-    const spots = replies.slice(0, -1).map((_, i) => i).filter((i) => !replies[i].fixed && !replies[i + 1].fixed);
-    const at = spots[Math.floor(chance() * spots.length)];
-    replies[at].text = 'ちくわ大明神';
-    replies[at + 1].text = '誰だ今の';
-    replies[at].fixed = replies[at + 1].fixed = true;
+  const lineUp = (texts, first) => { // 続けて置ける場所に並べる。first なら一番早い場所、そうでなければランダム
+    const spots = replies.map((_, i) => i).filter((i) => texts.every((_, k) => replies[i + k] && !replies[i + k].fixed));
+    if (!spots.length) return false;
+    const at = first ? spots[0] : spots[Math.floor(chance() * spots.length)];
+    texts.forEach((text, k) => Object.assign(replies[at + k], { text, fixed: true }));
+    return true;
+  };
+  const luck = chance();
+  const combo = window.COMBOS.find(([, re]) => re.test(post.text));
+  if (combo) { // 自分が呼びかけを投稿した。答えが5〜8件並ぶ
+    const [, , answers] = combo;
+    for (let n = 5 + Math.floor(chance() * 4); n > 0; n--) {
+      if (lineUp(Array.from({ length: n }, (_, k) => answers[k] || answers[0]), true)) break;
+    }
+  } else if (luck < COMBO_RATE[0] + COMBO_RATE[1]) {
+    const [call, , [answer]] = luck < COMBO_RATE[0] ? window.COMBOS[0] : window.COMBOS[1 + Math.floor(chance() * (window.COMBOS.length - 1))];
+    lineUp([call, answer]);
   }
   replies.forEach((r, i) => {
     r.who ||= people[i % people.length];
@@ -303,7 +314,7 @@ function buzzOf(post) {
 
   // 通知。ふぁぼ・リドパート・フォローは「前の通知からの増加分」を1件にまとめる（◯◯さん、他N人が〜）。
   // 伸びている5分間は数秒おき、その後はだんだん間隔が空く
-  const notices = replies.map((r) => ({ kind: 'reply', at: post.at + r.at * 1000, people: [r.who], text: r.text, post }));
+  const notices = replies.map((r, no) => ({ kind: 'reply', no, at: post.at + r.at * 1000, people: [r.who], text: r.text, post }));
   const group = (kind, countAt, slow) => {
     let seen = 0;
     for (let t = 3; t < 86400;) {
@@ -379,7 +390,7 @@ function humanize(post, replies, pace, word, crew) {
     const at = spots[Math.floor(rand() * spots.length)];
     texts.forEach((text, k) => Object.assign(replies[at + k], { text, fixed: true, who: who || replies[at].who }));
   };
-  const topic = window.TOPICS.find(([re]) => re.test(post.text));
+  const topic = !window.COMBOS.some(([, re]) => re.test(post.text)) && window.TOPICS.find(([re]) => re.test(post.text));
   if (rand() < REAL.topic && topic) {
     const lines = shuffle(topic[1], rand);
     put([lines[0]], 15);
@@ -661,6 +672,13 @@ function makeCard(post) {
   return {
     root,
     others,
+    reveal(no) { // 通知から来たとき、その返信まで動かして、しばらく色を付ける
+      const line = rows.get(String(no));
+      if (!line) return;
+      line.scrollIntoView({ block: 'center' });
+      line.classList.add('target');
+      setTimeout(() => line.classList.remove('target'), 2500);
+    },
     update(s, now) {
       for (const o of others) set(o.time, '・' + ago(now - o.at));
       paint(face, state.me.color);
@@ -755,8 +773,11 @@ function makeNotice(n) {
   if (n.kind !== 'user') {
     const open = el('button', 'notice-open');
     open.type = 'button';
-    open.setAttribute('aria-label', n.kind === 'fans' ? 'プロフィールを開く' : 'ドパートを開く');
-    open.onclick = () => go(n.kind === 'fans' ? '#me' : '#post/' + n.post.id);
+    open.setAttribute('aria-label', n.kind === 'fans' ? 'プロフィールを開く' : n.kind === 'reply' ? 'この返信を開く' : 'ドパートを開く');
+    open.onclick = () => {
+      go(n.kind === 'fans' ? '#me' : '#post/' + n.post.id);
+      if (n.kind === 'reply') cards.get(n.post.id).reveal(n.no);
+    };
     root.append(open);
   }
   root.append(noticeMark(n), box, time);
