@@ -7,7 +7,8 @@
 const KEY = 'dopatter';
 const BUZZ = 10000;
 const OKU = 100000000;
-const RARE = 0.25; // 2ch 由来の返信・名前と「ﾎﾟ」の人が、それぞれ1投稿に1つ混ざる確率
+const RARE = 0.25; // 2ch 由来の返信・名前が、それぞれ1投稿に1つ混ざる確率
+const PO_RATE = 0.03; // 一人称が「ﾎﾟ」の人が、1投稿に1回だけ現れる確率
 const MORE = 30; // 「返信をもっと読む」1回で足す件数
 const READ_MAX = 1000; // 1つの投稿で読める返信の上限
 const FANS = [1000, 10000, 100000, 1000000, 10000000]; // フォロワーがこの人数を超えたら通知する
@@ -246,7 +247,7 @@ function buzzOf(post) {
       replies[i].text = lines[k].replaceAll('{p}', post.prev);
     });
   }
-  if (rand() < RARE) { // 一人称が「ﾎﾟ」の人
+  if (rand() < PO_RATE) { // 一人称が「ﾎﾟ」の人
     const r = replies[Math.floor(rand() * count)];
     r.who = window.PO;
     r.text = shuffle(window.PO_LINES, rand)[0];

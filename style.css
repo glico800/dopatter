@@ -36,7 +36,7 @@ svg { width: 1.25em; height: 1.25em; fill: none; stroke: currentColor; stroke-wi
 
 .avatar { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; color: #fff; overflow: hidden; }
 .avatar svg { width: 68%; height: 68%; stroke: none; }
-.sprite { width: 72%; height: 72%; background: url(animals.png?v=1) no-repeat; }
+.sprite { width: 72%; height: 72%; background: url(animals.png?v=2) no-repeat; }
 .sub { color: var(--sub); font-size: 14px; }
 .clip { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .text { white-space: pre-wrap; overflow-wrap: anywhere; }
