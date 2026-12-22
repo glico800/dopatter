@@ -9,6 +9,7 @@ const BUZZ = 10000;
 const OKU = 100000000;
 const RARE = 0.25; // 2ch 由来の返信・名前が、それぞれ1投稿に1つ混ざる確率
 const PO_RATE = 0.03; // 一人称が「ﾎﾟ」の人が、1投稿に1回だけ現れる確率
+const CHIKUWA_RATE = 0.05; // 「ちくわ大明神」が、1投稿に1回だけ混ざる確率
 const MORE = 30; // 「返信をもっと読む」1回で足す件数
 const READ_MAX = 1000; // 1つの投稿で読める返信の上限
 const FANS = [1000, 10000, 100000, 1000000, 10000000]; // フォロワーがこの人数を超えたら通知する
@@ -167,15 +168,32 @@ function el(tag, cls, text) {
   return e;
 }
 
-// 返信に混ぜる単語を投稿文から拾う（漢字・カタカナ・英字を含む長めの語を優先）
-function pickWord(text) {
-  const clean = text.replace(/https?:\/\/\S+/g, '').replaceAll('$', ' '); // $ は replaceAll で特別な意味を持つ
-  const words = 'Segmenter' in Intl
-    ? [...new Intl.Segmenter('ja', { granularity: 'word' }).segment(clean)].filter((s) => s.isWordLike).map((s) => s.segment)
-    : clean.split(/[\s、。！？!?]+/).filter(Boolean);
-  const score = (w) => (/[一-龠ァ-ヶa-zA-Z]/.test(w) ? 100 : 0) + Math.min(w.length, 12);
-  const best = words.sort((a, b) => score(b) - score(a))[0];
-  return best && (best.length > 1 || score(best) > 100) ? best.slice(0, 16) : 'これ';
+// 返信に混ぜる単語を、投稿文の先頭から取り出す。同じ投稿への返信では、いつも同じ単語になる
+// 1. 空白・句読点・記号・助詞の「を」があれば、そこで必ず区切る
+// 2. その先頭の単語が、漢字・カタカナ・英数字だけなら、それを使う（プリン食べた → プリン）
+// 3. ひらがな混じりで区切りがはっきりしないときは、短ければ全部、長ければ先頭から2〜6文字（投稿ごとにランダム）
+function pickWord(post) {
+  const parts = post.text.replace(/https?:\/\/\S+/g, ' ')
+    .split(/[\s$、。，．,!?！？…:：;；/／|｜「」『』（）()【】［］\[\]〈〉《》"“”#＃@＠を]+/) // $ は replaceAll で特別な意味を持つので、必ず除く
+    .filter(Boolean);
+  const part = parts.find((x) => cut(x).length > 1) || parts[0]; // 「あ、プリン」のような1文字だけの出だしは飛ばす
+  if (!part) return 'これ';
+  let word = '';
+  for (const w of cut(part, 'word')) { // 「お」「寿司」のように1文字で切れたら、次とつなげる
+    word += w;
+    if (cut(word).length > 1) break;
+  }
+  const run = part.match(/^(?:[ァ-ヺー・]+|[ｦ-ﾟ]+|[a-zA-Z0-9-]+|[一-龠](?=[はがのにもでと]))/); // カタカナと英数字は、続いているかぎり1つの単語とみなす。漢字1文字＋助詞（猫が好き）は、その漢字だけ
+  if (run && (run[0].length > word.length || run[0].length === 1)) word = run[0];
+  const chars = cut(part);
+  const clear = !/[ぁ-ん]/.test(word.replace(/^[おご](?=.)/, ''));
+  if (clear && cut(word).length <= 16) return word;
+  if (chars.length <= 6) return part;
+  if (/^[一-龠々].*[ぁ-ん]$/.test(word)) return word; // 新しい、など
+  return chars.slice(0, 2 + Math.floor(rng(post.seed ^ 0x3c6ef372)() * 5)).join('');
+}
+function cut(text, by = 'grapheme') { // 見た目の1文字ずつ、または単語ごとに分ける
+  return 'Segmenter' in Intl ? [...new Intl.Segmenter('ja', { granularity: by }).segment(text)].map((x) => x.segment) : [...text];
 }
 
 // ---------- バズの計算 ----------
@@ -218,7 +236,7 @@ function buzzOf(post) {
     return hi;
   };
 
-  const word = pickWord(post.text);
+  const word = pickWord(post);
   const R = window.REPLIES;
   const people = shuffle(window.PEOPLE.filter((p) => !p.rare), rand);
   if (rand() < RARE) people.splice(Math.floor(rand() * 10), 0, shuffle(window.PEOPLE.filter((p) => p.rare && p !== window.PO), rand)[0]);
@@ -251,6 +269,11 @@ function buzzOf(post) {
     const r = replies[Math.floor(rand() * count)];
     r.who = window.PO;
     r.text = shuffle(window.PO_LINES, rand)[0];
+  }
+  const chance = rng(post.seed ^ 0x1b873593); // ほかの抽選の結果を変えないよう、別の乱数を使う
+  if (chance() < CHIKUWA_RATE) {
+    const plain = replies.filter((r) => r.who !== window.PO);
+    plain[Math.floor(chance() * plain.length)].text = 'ちくわ大明神';
   }
   replies.sort((a, b) => a.at - b.at);
   replies.forEach((r, i) => {
@@ -358,7 +381,7 @@ function addBelow(post) {
   // 1件は自分の投稿がらみにする。前回が万バズ済みなら嫉妬、まだなら「先に同じ話をしていた人」
   const envy = prev && buzzOf(prev).likesAt((post.at - prev.at) / 1000) >= BUZZ;
   const [key] = fresh(envy ? window.JEALOUS : window.RIVAL, (x) => x);
-  Object.assign(post.below[Math.floor(Math.random() * n)], { key, text: key.replaceAll('{w}', pickWord((envy ? prev : post).text)) });
+  Object.assign(post.below[Math.floor(Math.random() * n)], { key, text: key.replaceAll('{w}', pickWord(envy ? prev : post)) });
 }
 // 他人の投稿と返信のハート。プチバズの返信以外は、自分の1件だけが付く
 function heartButton(label, on, change) {
@@ -774,7 +797,7 @@ $('#composer').addEventListener('submit', (e) => {
   if (!value) return;
   const at = Date.now();
   const last = state.posts.at(-1);
-  state.posts.push({ prev: last && pickWord(last.text), id: `${at}-${Math.random().toString(36).slice(2, 8)}`, at, seed: Math.floor(Math.random() * 2 ** 32), text: value });
+  state.posts.push({ prev: last && pickWord(last), id: `${at}-${Math.random().toString(36).slice(2, 8)}`, at, seed: Math.floor(Math.random() * 2 ** 32), text: value });
   save();
   text.value = '';
   syncComposer();
