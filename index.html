@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <!-- 自分のファイルの読み込みだけ許可し、外部との通信は禁止する -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; form-action 'none'; base-uri 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ドパッター</title>
+  <meta name="description" content="ドーパミンが出る、どこか懐かしいSNS風アプリです。何を投稿しても必ず万バズします。">
+  <!-- シェア用 -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="ドパッター">
+  <meta property="og:title" content="ドパッター｜何を投稿しても、必ず万バズ。">
+  <meta property="og:description" content="ドーパミンが出る、どこか懐かしいSNS風アプリです。">
+  <meta property="og:image" content="https://glico800.github.io/dopatter/ogp.png">
+  <meta property="og:url" content="https://glico800.github.io/dopatter/">
+  <meta property="og:locale" content="ja_JP">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><path fill='%233f5aa6' d='M11 17.8C12 15.6 13.8 14.8 15.3 14C16.3 10.5 19.3 8.5 22.8 8.8C26.8 9.2 28.8 12.5 29.2 16.5C29.8 22 33.5 24.8 39.5 27.8C47.5 32 54.5 39.5 62.5 51L57 54C52 52.2 48 51 44 50.5C40 53 36 54 31.5 53.5C17.5 52.5 8 43.5 8.5 33C8.8 27.5 14.5 24.5 15.6 19C14.2 18.6 12.6 19 11 17.8Z'/><path fill='none' stroke='%233f5aa6' stroke-width='2.6' d='M27 52V59.2H22.6M36 52V59.2H31.6'/></svg>">
+  <!-- ?v= は、更新直後に古いファイルと混ざるのを防ぐ番号。css や js を変えたら4か所とも（style.css の animals.png も）上げる -->
+  <link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+  <!-- アイコンはすべて自作。マークはハトのシルエット（目などは描かない） -->
+  <svg id="icons" width="0" height="0" aria-hidden="true">
+    <symbol id="i-hato" viewBox="0 0 64 64"><path fill="currentColor" stroke="none" d="M11 17.8C12 15.6 13.8 14.8 15.3 14C16.3 10.5 19.3 8.5 22.8 8.8C26.8 9.2 28.8 12.5 29.2 16.5C29.8 22 33.5 24.8 39.5 27.8C47.5 32 54.5 39.5 62.5 51L57 54C52 52.2 48 51 44 50.5C40 53 36 54 31.5 53.5C17.5 52.5 8 43.5 8.5 33C8.8 27.5 14.5 24.5 15.6 19C14.2 18.6 12.6 19 11 17.8Z"/><path fill="none" stroke="currentColor" stroke-width="2.6" d="M27 52V59.2H22.6M36 52V59.2H31.6"/></symbol>
+    <symbol id="i-egg" viewBox="0 0 64 64"><path fill="currentColor" stroke="none" d="M32 6C43 6 52.5 23.5 52.5 37C52.5 49.5 43.5 58 32 58C20.5 58 11.5 49.5 11.5 37C11.5 23.5 21 6 32 6Z"/><path fill="none" stroke="var(--egg-bg)" stroke-width="3.6" stroke-linejoin="miter" d="M36 3L31.5 13L38 18.5L33 28"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 12H4.500M11 5l-7 7 7 7"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 20V4.500M5 11l7-7 7 7"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11 12 3.500 21 11M5.500 9.500V20h13V9.500M12 13v3.500"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M4.500 17.500c1.500-2 1.500-4 1.500-7a6 6 0 0 1 12 0c0 3 0 5 1.500 7zM9.500 17.500a2.500 2.500 0 0 0 5 0"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="7.500" r="4"/><path d="M4 20.500c.5-4.500 3.500-6.500 8-6.500s7.500 2 8 6.500z"/></symbol>
+    <symbol id="i-reply" viewBox="0 0 24 24"><path d="M10 4h4a7 7 0 0 1 1 13.900L10.500 21v-3H10a7 7 0 0 1 0-14z"/></symbol>
+    <symbol id="i-rt" viewBox="0 0 24 24"><path d="m2.500 9.500 4-4 4 4M6.500 6v10a2 2 0 0 0 2 2H13M21.500 14.500l-4 4-4-4M17.500 18V8a2 2 0 0 0-2-2H11"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.500C6 16.500 3 13 3 9.200A4.700 4.700 0 0 1 12 7a4.700 4.700 0 0 1 9 2.200c0 3.800-3 7.300-9 11.300z"/></symbol>
+  </svg>
+  <div id="app">
+    <nav id="tabs" aria-label="メニュー">
+      <svg class="logo" aria-hidden="true"><use href="#i-hato"/></svg>
+      <button type="button" data-tab="home"><span class="ico"><svg><use href="#i-home"/></svg></span><span class="label">ホーム</span></button>
+      <button type="button" data-tab="notice"><span class="ico"><svg><use href="#i-bell"/></svg><b id="badge" hidden></b></span><span class="label">通知</span></button>
+      <button type="button" data-tab="me"><span class="ico"><svg><use href="#i-user"/></svg></span><span class="label">プロフィール</span></button>
+      <button type="button" id="go-post" class="primary">ドパートする</button>
+    </nav>
+
+    <main>
+      <header>
+        <button type="button" id="back" aria-label="戻る" hidden><svg><use href="#i-back"/></svg></button>
+        <h1 id="title">ホーム</h1>
+      </header>
+
+      <section id="view-home">
+        <form id="composer">
+          <div class="avatar" data-my-avatar></div>
+          <div class="compose-body">
+            <textarea id="text" rows="2" maxlength="140" placeholder="いまどうしてる？" aria-label="ドパートの内容"></textarea>
+            <div class="compose-foot">
+              <span id="left">140</span>
+              <button id="send" class="primary" type="submit" disabled>ドパートする</button>
+            </div>
+          </div>
+        </form>
+        <p id="caution">投稿はこのブラウザに保存され、どこにも送信されません。念のため、機密情報は書かないでください。</p>
+        <div id="timeline"></div>
+        <p id="end"></p>
+      </section>
+
+      <section id="view-notice" hidden>
+        <div id="notices"></div>
+        <p id="no-notice" class="empty">通知はまだありません。</p>
+      </section>
+
+      <section id="view-me" hidden>
+        <div class="cover"></div>
+        <div class="profile">
+          <div class="avatar big" data-my-avatar></div>
+          <p class="follow"><b>0</b> フォロー中　<b id="followers">0</b> フォロワー</p>
+          <label>名前<input id="name" autocomplete="off" maxlength="20"></label>
+          <label>ID<input id="handle" autocomplete="off" maxlength="15" autocapitalize="off" spellcheck="false"></label>
+          <fieldset><legend>アイコンの色</legend><div id="colors"></div></fieldset>
+          <dl>
+            <div><dt>ドパート</dt><dd id="sum-posts">0</dd></div>
+            <div><dt>もらったフォボ</dt><dd id="sum-likes">0</dd></div>
+            <div><dt>万バズ</dt><dd id="sum-buzz">0回</dd></div>
+          </dl>
+          <button type="button" id="reset" class="danger">初期化する</button>
+          <section class="disclaimer">
+            <h2>免責事項</h2>
+            <p>個人が作ったジョークアプリです。フォボも返信も登場する人も、すべて架空です。利用によって生じたトラブルの責任は負いかねます。</p>
+          </section>
+        </div>
+      </section>
+    </main>
+
+  </div>
+
+  <button type="button" id="to-top" aria-label="一番上に戻る" hidden><svg><use href="#i-up"/></svg></button>
+  <div id="toasts" aria-live="polite"></div>
+
+  <script src="replies.js?v=1"></script>
+  <script src="main.js?v=1"></script>
+</body>
+</html>
