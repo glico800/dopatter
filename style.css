@@ -36,7 +36,7 @@ svg { width: 1.25em; height: 1.25em; fill: none; stroke: currentColor; stroke-wi
 
 .avatar { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; color: #fff; overflow: hidden; }
 .avatar svg { width: 68%; height: 68%; stroke: none; }
-.sprite { width: 72%; height: 72%; background: url(animals.png?v=4) no-repeat; }
+.sprite { width: 72%; height: 72%; background: url(animals.png?v=5) no-repeat; }
 .sub { color: var(--sub); font-size: 14px; }
 .clip { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .text { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -65,7 +65,7 @@ svg { width: 1.25em; height: 1.25em; fill: none; stroke: currentColor; stroke-wi
 .bar .act-reply:hover { color: var(--main); }
 .bar .act-heart:hover, .bar .act-heart[aria-pressed="true"] { color: var(--like); }
 .act-heart[aria-pressed="true"] svg { fill: currentColor; }
-/* 返信と他人の投稿のフォボは、見た目より広い範囲で押せる（右端まで・上下にも余裕）。連打で文字選択や拡大が起きないようにする */
+/* 返信と他人の投稿のふぁぼは、見た目より広い範囲で押せる（右端まで・上下にも余裕）。連打で文字選択や拡大が起きないようにする */
 .bar .act-heart { touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 :is(.reply, .other) .act-heart { position: relative; justify-self: stretch; }
 :is(.reply, .other) .act-heart::after { content: ""; position: absolute; inset: -14px -16px -8px -12px; }
@@ -76,7 +76,7 @@ svg { width: 1.25em; height: 1.25em; fill: none; stroke: currentColor; stroke-wi
 
 /* 一覧では返信を隠し、投稿を開いた画面ではその投稿と返信だけを見せる */
 .post:not(.open) .thread, .detail #composer, .detail #caution, .detail #end, .detail .post:not(.open) { display: none; }
-/* 他人の投稿は開けない。押せるのはフォボだけ */
+/* 他人の投稿は開けない。押せるのはふぁぼだけ */
 .count { display: flex; align-items: center; gap: 6px; padding: 6px 8px; color: var(--sub); font-size: 14px; }
 .danger, .quiet { justify-self: start; padding: 8px 18px; border: 1px solid var(--line); border-radius: 99px; background: none; font-weight: 700; }
 .danger { color: var(--danger); }
@@ -106,7 +106,15 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 .is-heart { color: var(--like); }
 .is-heart svg, .is-user svg, .is-fans svg { fill: currentColor; }
 .is-rt { color: var(--rt); }
-.faces { display: flex; flex-wrap: wrap; gap: 4px; height: 30px; margin-bottom: 4px; overflow: hidden; } /* 入りきらない顔は隠す */
+.faces { container: faces / inline-size; display: flex; align-items: center; gap: 4px; height: 30px; margin-bottom: 4px; overflow: hidden; }
+.etc { display: none; width: 18px; color: var(--sub); font-weight: 700; text-align: center; }
+.faces.over .etc { display: block; }
+/* 幅に入りきらない顔は隠し、その右に「…」を出す */
+@container faces (max-width: 289px) { .faces .avatar:nth-child(n+8) { display: none; } .faces:has(.avatar:nth-child(8)) .etc { display: block; } }
+@container faces (max-width: 255px) { .faces .avatar:nth-child(n+7) { display: none; } .faces:has(.avatar:nth-child(7)) .etc { display: block; } }
+@container faces (max-width: 221px) { .faces .avatar:nth-child(n+6) { display: none; } .faces:has(.avatar:nth-child(6)) .etc { display: block; } }
+@container faces (max-width: 187px) { .faces .avatar:nth-child(n+5) { display: none; } .faces:has(.avatar:nth-child(5)) .etc { display: block; } }
+@container faces (max-width: 153px) { .faces .avatar:nth-child(n+4) { display: none; } .faces:has(.avatar:nth-child(4)) .etc { display: block; } }
 .faces .avatar { width: 30px; height: 30px; }
 .toast { align-items: center; }
 .toast .avatar, .toast .notice-ico { width: 24px; height: 24px; font-size: 17px; line-height: 24px; }

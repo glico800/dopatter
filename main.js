@@ -1,7 +1,7 @@
 'use strict';
 // 通信は一切しない。保存先はこのブラウザの localStorage だけ。
 //
-// フォボ数や返信は保存せず、「投稿からの経過時間」と「投稿ごとの乱数の種」から毎回計算する。
+// ふぁぼ数や返信は保存せず、「投稿からの経過時間」と「投稿ごとの乱数の種」から毎回計算する。
 // だから閉じているあいだも勝手に伸びるし、再読み込みしても数字が戻らない。
 
 const KEY = 'dopatter';
@@ -10,11 +10,12 @@ const OKU = 100000000;
 const RARE = 0.25; // 2ch 由来の返信・名前が、それぞれ1投稿に1つ混ざる確率
 const PO_RATE = 0.03; // 一人称が「ﾎﾟ」の人が、1投稿に1回だけ現れる確率
 const CHIKUWA_RATE = 0.05; // 「ちくわ大明神」が、1投稿に1回だけ混ざる確率
+const REAL = { topic: 0.6, time: 0.3, past: 0.5, typo: 0.15 }; // 人が読んでいるように見せる返信が、それぞれ混ざる確率
 const MORE = 30; // 「返信をもっと読む」1回で足す件数
 const READ_MAX = 1000; // 1つの投稿で読める返信の上限
 const FANS = [1000, 10000, 100000, 1000000, 10000000]; // フォロワーがこの人数を超えたら通知する
-const FOLLOW_RATE = 0.07; // フォボ1件あたりのフォロワー増
-// 最終フォボ数の抽選 [確率, 下限, 上限]。確率は合計 1 にする
+const FOLLOW_RATE = 0.07; // ふぁぼ1件あたりのフォロワー増
+// 最終ふぁぼ数の抽選 [確率, 下限, 上限]。確率は合計 1 にする
 const LUCK = [
   [0.70, 12000, 50000],
   [0.22, 50000, 300000],
@@ -31,7 +32,7 @@ const state = Object.assign(
   load(),
 );
 function blank() {
-  return { posts: [], fans: [], readAt: 0, me: { name: 'わたし', handle: 'you', color: 0 } };
+  return { posts: [], fans: [], readAt: 0, crew: 0, count: 0, me: { name: 'わたし', handle: 'you', color: 0 } };
 }
 function load() {
   try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; }
@@ -116,7 +117,7 @@ function avatar(color) {
   paint(a, color);
   return a;
 }
-// フォボを押したときだけ出る紙吹雪
+// ふぁぼを押したときだけ出る紙吹雪
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const PAPER = ['#ff4d6d', '#ffb703', '#2ec4b6', '#4d7cff', '#9b5de5', '#7ac74f', '#ff7f3f'];
 function confetti(from) {
@@ -177,7 +178,7 @@ function pickWord(post) {
     .split(/[\s$、。，．,!?！？…:：;；/／|｜「」『』（）()【】［］\[\]〈〉《》"“”#＃@＠を]+/) // $ は replaceAll で特別な意味を持つので、必ず除く
     .filter(Boolean);
   const part = parts.find((x) => cut(x).length > 1) || parts[0]; // 「あ、プリン」のような1文字だけの出だしは飛ばす
-  if (!part) return 'これ';
+  if (!part || window.HEAVY.test(post.text)) return 'これ';
   let word = '';
   for (const w of cut(part, 'word')) { // 「お」「寿司」のように1文字で切れたら、次とつなげる
     word += w;
@@ -208,7 +209,7 @@ function buzzOf(post) {
   const rand = rng(post.seed);
   const goal = drawGoal(rand);
   const pace = 0.85 + rand() * 0.3;
-  // [秒, フォボ]。最初の数秒は静かで、1分前後で必ず1万を超える。
+  // [秒, ふぁぼ]。最初の数秒は静かで、1分前後で必ず1万を超える。
   // そこから先は goal まで倍々で伸び、5分ほどでほぼ伸びきる（億バズもその間に1億を超える）
   const after = (f) => 10800 * Math.pow(goal / 10800, f);
   const curve = [
@@ -238,9 +239,10 @@ function buzzOf(post) {
 
   const word = pickWord(post);
   const R = window.REPLIES;
-  const people = shuffle(window.PEOPLE.filter((p) => !p.rare), rand);
+  const crew = crewOf(post);
+  const people = shuffle(window.PEOPLE.filter((p) => !p.rare && !crew.includes(p)), rand);
   if (rand() < RARE) people.splice(Math.floor(rand() * 10), 0, shuffle(window.PEOPLE.filter((p) => p.rare && p !== window.PO), rand)[0]);
-  // 読める返信は30〜150件。最終フォボ数が多いほど増える（桁で比例）。表示の件数は statsOf で別に決める
+  // 読める返信は30〜150件。最終ふぁぼ数が多いほど増える（桁で比例）。表示の件数は statsOf で別に決める
   const size = Math.log(goal / LUCK[0][1]) / Math.log(LUCK[LUCK.length - 1][2] / LUCK[0][1]);
   const total = Math.max(30, Math.min(150, Math.round((30 + 120 * size) * (0.85 + rand() * 0.3))));
   const pool = { early: shuffle(R.early, rand), middle: shuffle(R.middle, rand), late: shuffle(R.late, rand) };
@@ -253,43 +255,53 @@ function buzzOf(post) {
     const list = [pool[phase], pool.middle, pool.late, pool.early].find((l) => l.length); // 使い切ったらほかから借りる
     replies.push({ at: at * pace, text: list.pop() });
   }
-  oku.forEach((text, i) => replies.push({ at: timeOf(OKU) + 2 + i * 4, text }));
+  oku.forEach((text, i) => replies.push({ at: timeOf(OKU) + 2 + i * 4, text, fixed: true }));
   if (rand() < RARE) {
     const r = replies[Math.floor(rand() * replies.length)], sec = r.at / pace;
     const phase = oku.includes(r.text) ? 'oku' : sec < 25 ? 'early' : sec < 60 ? 'middle' : 'late';
     r.text = shuffle(window.RARE_REPLIES[phase], rand)[0];
+    r.fixed = true; // ほかの仕掛けで上書きしない
   }
   if (post.prev) { // 2回目以降は常連が混ざる
     const lines = shuffle(R.regular.filter((t) => post.prev !== 'これ' || !t.includes('{p}')), rand);
-    shuffle([...Array(count).keys()], rand).slice(0, count < 60 ? 2 : 4).forEach((i, k) => {
+    shuffle([...Array(count).keys()], rand).slice(0, count < 60 || crew.length ? 2 : 4).forEach((i, k) => {
       replies[i].text = lines[k].replaceAll('{p}', post.prev);
+      replies[i].fixed = true;
+      if (crew.length) replies[i].who = crew[k];
     });
   }
   if (rand() < PO_RATE) { // 一人称が「ﾎﾟ」の人
     const r = replies[Math.floor(rand() * count)];
     r.who = window.PO;
+    r.fixed = true;
     r.text = shuffle(window.PO_LINES, rand)[0];
   }
   replies.sort((a, b) => a.at - b.at);
   const chance = rng(post.seed ^ 0x1b873593); // ほかの抽選の結果を変えないよう、別の乱数を使う
   if (chance() < CHIKUWA_RATE) { // すぐ次の返信は「誰だ今の」
-    const spots = replies.slice(0, -1).map((_, i) => i).filter((i) => !replies.slice(i, i + 2).some((r) => r.who === window.PO));
+    const spots = replies.slice(0, -1).map((_, i) => i).filter((i) => !replies[i].fixed && !replies[i + 1].fixed);
     const at = spots[Math.floor(chance() * spots.length)];
     replies[at].text = 'ちくわ大明神';
     replies[at + 1].text = '誰だ今の';
+    replies[at].fixed = replies[at + 1].fixed = true;
   }
   replies.forEach((r, i) => {
     r.who ||= people[i % people.length];
     r.text = r.text.replaceAll('{w}', word);
   });
+  const heavy = window.HEAVY.test(post.text);
+  if (heavy) {
+    const calmLines = shuffle(window.QUIET, rng(post.seed));
+    replies.forEach((r, i) => { r.text = calmLines[i % calmLines.length]; if (r.who === window.PO) r.who = people[i % people.length]; });
+  } else if (post.past) humanize(post, replies, pace, word, crew);
   const rtRate = 0.15 + rand() * 0.2;
-  // 最初に届いた2〜3件は「プチバズ」。数百フォボまで伸びる（先に届いたほうが多い）
+  // 最初に届いた2〜3件は「プチバズ」。数百ふぁぼまで伸びる（先に届いたほうが多い）
   replies.slice(0, rand() < 0.5 ? 2 : 3).forEach((r, i) => {
     r.hot = { goal: [520, 280, 130][i] * (1 + rand() * 0.7), rt: 0.06 + rand() * 0.1, reply: 0.005 + rand() * 0.015 };
   });
-  const replyRate = 0.006 + rand() * 0.006; // フォボ1万につき返信60〜120件
+  const replyRate = 0.006 + rand() * 0.006; // ふぁぼ1万につき返信60〜120件
 
-  // 通知。フォボ・リドパート・フォローは「前の通知からの増加分」を1件にまとめる（◯◯さん、他N人が〜）。
+  // 通知。ふぁぼ・リドパート・フォローは「前の通知からの増加分」を1件にまとめる（◯◯さん、他N人が〜）。
   // 伸びている5分間は数秒おき、その後はだんだん間隔が空く
   const notices = replies.map((r) => ({ kind: 'reply', at: post.at + r.at * 1000, people: [r.who], text: r.text, post }));
   const group = (kind, countAt, slow) => {
@@ -316,8 +328,8 @@ function buzzOf(post) {
     const rand2 = rng(post.seed ^ 0x5bd1e995);
     const used = new Set(replies.map((r) => r.text));
     const fill = (t) => t.replaceAll('{w}', word);
-    const texts = shuffle([...R.early, ...R.middle, ...R.late].map(fill).filter((t) => !used.has(t)), rand2);
-    const short = window.SHORT.map(fill);
+    const texts = heavy ? [] : shuffle([...R.early, ...R.middle, ...R.late].map(fill).filter((t) => !used.has(t)), rand2);
+    const short = heavy ? window.QUIET : window.SHORT.map(fill);
     const folks = shuffle(window.PEOPLE.filter((p) => !p.rare), rand2);
     while (texts.length < READ_MAX - replies.length) {
       const next = shuffle(short, rand2);
@@ -332,11 +344,64 @@ function buzzOf(post) {
   cache.set(post.id, b);
   return b;
 }
+// いつも来る3人。最初の投稿のときに決めて、ずっと同じ顔ぶれにする
+function crewOf(post) {
+  return post.past ? shuffle(window.PEOPLE.filter((p) => !p.rare), rng(post.past.crew)).slice(0, 3) : [];
+}
+// 投稿したときに、前回までとの関係を記録しておく（あとで投稿を消しても、返信が変わらないように）
+function pastOf(text, at) {
+  const plain = (t) => t.replace(/\s/g, '');
+  const day = (t) => new Date(t).setHours(0, 0, 0, 0);
+  const last = state.posts.at(-1), me = { text, seed: 0 }, word = pickWord(me);
+  state.crew ||= 1 + Math.floor(Math.random() * 2 ** 31);
+  state.count = Math.max(state.count || 0, state.posts.length) + 1;
+  const twin = state.posts.findLast((p) => plain(p.text) === plain(text));
+  const k = word === 'これ' ? 0 : state.posts.filter((p) => pickWord({ text: p.text, seed: 0 }) === word).length + 1;
+  const d = last ? Math.round((day(at) - day(last.at)) / 86400000) : 0;
+  const t = state.posts.filter((p) => day(p.at) === day(at)).length + 1;
+  const knows = last && pickWord(last) !== 'これ';
+  const kind = state.count === 1 ? 'first'
+    : twin ? (at - twin.at < 3600000 ? 'same' : 'again')
+      : state.count % 10 === 0 ? 'round'
+        : k > 1 ? 'word'
+          : d >= 2 ? 'back'
+            : d === 1 && knows ? 'yesterday'
+              : last && at - last.at < 1800000 && knows ? 'soon'
+                : t > 1 ? 'today' : '';
+  return { crew: state.crew, kind, n: state.count, t, d, k };
+}
+// 投稿の内容・時刻・履歴に反応する返信と、誤字の訂正を混ぜる
+function humanize(post, replies, pace, word, crew) {
+  const rand = rng(post.seed ^ 0x2545f491);
+  const put = (texts, limit, who) => { // limit 秒までに届く返信のどこかと差し替える。texts が2つなら続けて置く
+    const spots = replies.map((_, i) => i).filter((i) => texts.every((_, k) => replies[i + k] && !replies[i + k].fixed && replies[i + k].at < limit * pace));
+    if (!spots.length) return;
+    const at = spots[Math.floor(rand() * spots.length)];
+    texts.forEach((text, k) => Object.assign(replies[at + k], { text, fixed: true, who: who || replies[at].who }));
+  };
+  const topic = window.TOPICS.find(([re]) => re.test(post.text));
+  if (rand() < REAL.topic && topic) {
+    const lines = shuffle(topic[1], rand);
+    put([lines[0]], 15);
+    lines.slice(1, rand() < 0.5 ? 2 : 3).forEach((t) => put([t], 60));
+  }
+  if (rand() < REAL.time) {
+    const d = new Date(post.at);
+    const lines = window.TIMES.find(([when]) => when(d))[1];
+    put([shuffle(lines, rand)[0].replace('{h}', d.getHours()).replace('{y}', '日月火水木金土'[d.getDay()])], 45);
+  }
+  const { kind, ...n } = post.past;
+  if (rand() < REAL.past && kind) {
+    const line = shuffle(window.PAST[kind], rand)[0];
+    put([line.replace(/\{([ntdkwp])\}/g, (_, x) => ({ ...n, w: word, p: post.prev })[x])], 45, crew[2]);
+  }
+  if (rand() < REAL.typo) put(shuffle(window.TYPOS, rand)[0], 120);
+}
 function statsOf(post, now) {
   const sec = (now - post.at) / 1000;
   const b = buzzOf(post);
   const likes = step(b.likesAt(beat(sec)));
-  const later = b.likesAt(beat(sec - 0.4)); // リドパートと返信数は、フォボと同時に動かないよう少しずらす
+  const later = b.likesAt(beat(sec - 0.4)); // リドパートと返信数は、ふぁぼと同時に動かないよう少しずらす
   const shown = b.replies.filter((r) => r.at <= sec);
   return {
     likes: likes + (post.liked ? 1 : 0),
@@ -367,7 +432,7 @@ function ask(message, yes) {
 }
 
 // ---------- 他人の投稿 ----------
-// 自分が1つ投稿するたびに、バズを狙って0フォボの投稿が2〜3件、その下に並ぶ
+// 自分が1つ投稿するたびに、バズを狙って0ふぁぼの投稿が2〜3件、その下に並ぶ
 function addBelow(post) {
   const used = state.posts.flatMap((p) => p.below || []).map((o) => o.key || o.text);
   const fresh = (list, key) => { // 最近出ていないものから選ぶ
@@ -380,14 +445,15 @@ function addBelow(post) {
   const gap = Math.min(prev ? post.at - prev.at : Infinity, 6 * 60000); // 時刻は前の自分の投稿より後にする
   const n = 2 + Math.floor(Math.random() * 2);
   post.below = Array.from({ length: n }, (_, i) => ({ id: people[i].id, text: texts[i], at: post.at - Math.floor(gap * (i + 0.3 + Math.random() * 0.6) / n) }));
+  if (window.HEAVY.test(post.text)) return; // つらい話には乗っからない
   // 1件は自分の投稿がらみにする。前回が万バズ済みなら嫉妬、まだなら「先に同じ話をしていた人」
-  const envy = prev && buzzOf(prev).likesAt((post.at - prev.at) / 1000) >= BUZZ;
+  const envy = prev && !window.HEAVY.test(prev.text) && buzzOf(prev).likesAt((post.at - prev.at) / 1000) >= BUZZ;
   const [key] = fresh(envy ? window.JEALOUS : window.RIVAL, (x) => x);
   Object.assign(post.below[Math.floor(Math.random() * n)], { key, text: key.replaceAll('{w}', pickWord(envy ? prev : post)) });
 }
 // 他人の投稿と返信のハート。プチバズの返信以外は、自分の1件だけが付く
 function heartButton(label, on, change) {
-  let base = 0; // 自分以外からのフォボ
+  let base = 0; // 自分以外からのふぁぼ
   const b = el('button', 'act-heart'), n = el('span', 'num');
   b.type = 'button';
   b.setAttribute('aria-label', label);
@@ -407,7 +473,7 @@ function heartButton(label, on, change) {
   draw();
   return b;
 }
-// 他人の投稿と返信のアイコン3つ。返信とリドパートは飾りで、押せるのはフォボだけ
+// 他人の投稿と返信のアイコン3つ。返信とリドパートは飾りで、押せるのはふぁぼだけ
 function miniBar(label, on, change) {
   const bar = el('div', 'bar');
   for (const [name, text] of [['reply', '返信'], ['rt', 'リドパート']]) {
@@ -434,9 +500,9 @@ function makeReply(post, r, no) {
   const box = el('div', 'post-body');
   const h = el('div', 'post-head');
   const key = `${no}:${r.who.id}:${r.text}`;
-  let shown = 0; // いま見えているフォボ数（自分の分を除く）
+  let shown = 0; // いま見えているふぁぼ数（自分の分を除く）
   h.append(el('b', '', r.who.name), el('span', 'sub', '@' + r.who.id));
-  const bar = miniBar('この返信をフォボ', (post.hearts || []).includes(key), (on) => {
+  const bar = miniBar('この返信をふぁぼ', (post.hearts || []).includes(key), (on) => {
     post.hearts = (post.hearts || []).filter((k) => k !== key);
     post.boost = (post.boost || []).filter((x) => x.key !== key);
     if (on) {
@@ -451,7 +517,7 @@ function makeReply(post, r, no) {
   line.append(animalAvatar(r.who), box);
   line.key = key;
   line.hot = !!r.hot;
-  // 自分以外からのフォボ数。プチバズの分に、自分がフォボしたあとの伸びを足す
+  // 自分以外からのふぁぼ数。プチバズの分に、自分がふぁぼしたあとの伸びを足す
   const grown = (now) => {
     const sec = beat((now - post.at) / 1000 - r.at || 0);
     const own = r.hot ? r.hot.goal * (1 - Math.exp(-((sec / 90) ** 2))) : 0; // 出だしはゆっくり。元の投稿を追い越さない
@@ -480,10 +546,10 @@ function makeOther(o) {
   const who = window.PEOPLE.find((p) => p.id === o.id) || window.PEOPLE[0];
   const root = el('article', 'post other');
   const row = el('div', 'post-row'), body = el('div', 'post-body'), head = el('div', 'post-head');
-  const bar = miniBar('フォボ', !!o.liked, (on) => { o.liked = on; });
+  const bar = miniBar('ふぁぼ', !!o.liked, (on) => { o.liked = on; });
   const time = el('span', 'sub');
   head.append(el('b', '', who.name), el('span', 'sub', '@' + who.id), time);
-  body.append(head, el('p', 'text', o.text), bar);
+  body.append(head, el('p', 'text', o.text.replaceAll('フォボ', 'ふぁぼ')), bar);
   row.append(animalAvatar(who), body);
   root.append(row);
   return { root, time, at: o.at };
@@ -500,7 +566,7 @@ function makeCard(post) {
   const del = el('button', 'del', '削除');
   del.type = 'button';
   del.onclick = async () => {
-    if (!await ask('このドパートを削除しますか？\nフォボも消えます。', '削除する')) return;
+    if (!await ask('このドパートを削除しますか？\nふぁぼも消えます。', '削除する')) return;
     state.posts = state.posts.filter((p) => p.id !== post.id);
     cards.delete(post.id);
     cache.delete(post.id);
@@ -523,7 +589,7 @@ function makeCard(post) {
   };
   const reply = action('reply', '返信を見る');
   const rt = action('rt', 'リドパート');
-  const like = action('heart', 'フォボ');
+  const like = action('heart', 'ふぁぼ');
   rt.b.disabled = true;
 
   // 返信欄。投稿を開いた画面でだけ見せる
@@ -537,7 +603,7 @@ function makeCard(post) {
   const addRow = (r, no) => {
     const line = rows.get(no) || makeReply(post, r, no);
     rows.set(no, line);
-    return line.parentNode ? null : line; // フォボして先に一番上へ出ている返信は、二重に出さない
+    return line.parentNode ? null : line; // ふぁぼして先に一番上へ出ている返信は、二重に出さない
   };
   const boostedRows = () => (post.boost || []).map(({ key }) => {
     const no = key.slice(0, key.indexOf(':'));
@@ -548,7 +614,7 @@ function makeCard(post) {
     const line = rows.get(no);
     return line && line.key === key ? line : null;
   }).filter(Boolean);
-  // 自分がフォボして、プチバズの返信を上回ったものを一番上に置く。
+  // 自分がふぁぼして、プチバズの返信を上回ったものを一番上に置く。
   // 見ている途中で順番が変わると不自然なので、ページを読み込んで最初に開いたときに1回だけ行う
   const arrange = (now) => {
     const mine = boostedRows();
@@ -636,7 +702,7 @@ function makeCard(post) {
 
 // ---------- 通知 ----------
 const NOTICE_MAX = 100; // 一覧に出す件数
-const DID = { heart: 'があなたのドパートをフォボしました', rt: 'があなたのドパートをリドパートしました', user: 'にフォローされました' };
+const DID = { heart: 'があなたのドパートをふぁぼしました', rt: 'があなたのドパートをリドパートしました', user: 'にフォローされました' };
 
 // 新しい順の通知と、未読の件数（100で数えるのをやめる。表示は 99+ なので）
 function noticesUntil(now) {
@@ -677,7 +743,10 @@ function makeNotice(n) {
     box.append(line);
   } else {
     const faces = el('div', 'faces');
-    faces.append(...n.people.map(animalAvatar));
+    const etc = el('span', 'etc', '…'); // 並べきれない人がいるときだけ見せる
+    etc.setAttribute('aria-hidden', 'true');
+    if (n.n > n.people.length) faces.classList.add('over');
+    faces.append(...n.people.map(animalAvatar), etc);
     const line = el('p', 'text');
     line.append(el('b', '', whoText(n)), DID[n.kind]);
     box.append(faces, line);
@@ -799,11 +868,11 @@ $('#composer').addEventListener('submit', (e) => {
   if (!value) return;
   const at = Date.now();
   const last = state.posts.at(-1);
-  state.posts.push({ prev: last && pickWord(last), id: `${at}-${Math.random().toString(36).slice(2, 8)}`, at, seed: Math.floor(Math.random() * 2 ** 32), text: value });
-  save();
+  const past = pastOf(value, at);
+  state.posts.push({ past, prev: last && pickWord(last), id: `${at}-${Math.random().toString(36).slice(2, 8)}`, at, seed: Math.floor(Math.random() * 2 ** 32), text: value });
   text.value = '';
   syncComposer();
-  tick();
+  tick(); // 保存もここで行う（makeCard が、下に並ぶ他人の投稿を決めてから1回だけ保存する）
 });
 
 // ---------- 画面の切り替え ----------
